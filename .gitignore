@@ -7,3 +7,4 @@ logs/*.json
 dashboard/status.json
 config/.env
 node_modules/
+tmp-*.js

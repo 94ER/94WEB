@@ -112,20 +112,20 @@ function Resolve-GitRemoteUrl {
         $Config
     )
 
-    if ($env:GITHUB_REMOTE_URL) {
-        return $env:GITHUB_REMOTE_URL
-    }
-
-    if ($Config.github.repositoryUrl) {
-        return $Config.github.repositoryUrl
-    }
-
     $owner = if ($env:GITHUB_OWNER) { $env:GITHUB_OWNER } else { $Config.github.repositoryOwner }
     $repo = if ($env:GITHUB_REPO) { $env:GITHUB_REPO } else { $Config.github.repositoryName }
     $token = $env:GITHUB_TOKEN
 
     if ($owner -and $repo -and $token) {
         return "https://x-access-token:$token@github.com/$owner/$repo.git"
+    }
+
+    if ($env:GITHUB_REMOTE_URL) {
+        return $env:GITHUB_REMOTE_URL
+    }
+
+    if ($Config.github.repositoryUrl) {
+        return $Config.github.repositoryUrl
     }
 
     return $null
@@ -184,8 +184,8 @@ function Invoke-HermesGitPush {
     }
 
     $remoteName = 'origin'
-    $existingRemote = git remote get-url $remoteName 2>$null
-    if (-not $existingRemote) {
+    $remoteNames = @(git remote)
+    if ($LASTEXITCODE -ne 0 -or ($remoteNames -notcontains $remoteName)) {
         git remote add $remoteName $remoteUrl
     } else {
         git remote set-url $remoteName $remoteUrl
