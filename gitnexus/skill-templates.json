@@ -1,3 +1,10 @@
 ﻿{
-  "templates": []
+    "templates":  [
+                      {
+                          "summary":  "Execution result is acceptable for closed-loop handoff.",
+                          "title":  "Task Template 20260507-014944209",
+                          "pattern":  "recursive collaboration produced an executable plan",
+                          "createdAt":  "2026-05-07T02:13:18.5840090+08:00"
+                      }
+                  ]
 }

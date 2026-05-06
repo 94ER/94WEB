@@ -177,7 +177,7 @@ function Invoke-HermesGitPush {
 
     $remoteUrl = Resolve-GitRemoteUrl -Config $Config
     if (-not $remoteUrl) {
-        return [ordered]@{
+        return [pscustomobject][ordered]@{
             success = $false
             message = 'GitHub remote settings or token are missing.'
         }
@@ -191,15 +191,15 @@ function Invoke-HermesGitPush {
         git remote set-url $remoteName $remoteUrl
     }
 
-    git push -u $remoteName $State.branchName
+    git push -u $remoteName $State.branchName | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        return [ordered]@{
+        return [pscustomobject][ordered]@{
             success = $false
             message = 'git push failed.'
         }
     }
 
-    return [ordered]@{
+    return [pscustomobject][ordered]@{
         success = $true
         message = 'git push completed'
     }
@@ -213,26 +213,34 @@ function Invoke-HermesMerge {
     )
 
     Ensure-ProjectGitRepository -RootPath $RootPath -Config $Config
-    git checkout $Config.github.defaultBranch | Out-Null
-    git merge --no-ff $State.branchName -m "merge task $($State.taskId)" | Out-Null
+    $defaultBranch = $Config.github.defaultBranch
+    $localBranchRefs = @(git branch --list $defaultBranch)
+    $localBranchExists = $localBranchRefs.Count -gt 0
+
+    if ($localBranchExists) {
+        git checkout $defaultBranch | Out-Null
+        git merge --no-ff $State.branchName -m "merge task $($State.taskId)" | Out-Null
+    } else {
+        git checkout -B $defaultBranch $State.branchName | Out-Null
+    }
 
     $remoteUrl = Resolve-GitRemoteUrl -Config $Config
     if (-not $remoteUrl) {
-        return [ordered]@{
+        return [pscustomobject][ordered]@{
             success = $false
             message = 'GitHub remote settings or token are missing for main branch push.'
         }
     }
 
-    git push origin $Config.github.defaultBranch
+    git push -u origin $defaultBranch | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        return [ordered]@{
+        return [pscustomobject][ordered]@{
             success = $false
             message = 'git push main failed.'
         }
     }
 
-    return [ordered]@{
+    return [pscustomobject][ordered]@{
         success = $true
         message = 'main branch updated'
     }
@@ -354,9 +362,11 @@ function Confirm-HermesTask {
 
     if ($Action -eq 'git push') {
         $pushResult = Invoke-HermesGitPush -RootPath $RootPath -State $state -Config $config
-        Write-HermesEvent -RootPath $RootPath -TaskId $TaskId -Stage 'delivery' -Message $pushResult.message -Data $pushResult
-        if (-not $pushResult.success) {
-            Set-HermesStatus -RootPath $RootPath -State $state -Status 'paused_with_user_notified' -Message $pushResult.message
+        $pushMessage = $pushResult.message
+        $pushSuccess = [bool]$pushResult.success
+        Write-HermesEvent -RootPath $RootPath -TaskId $TaskId -Stage 'delivery' -Message $pushMessage -Data $pushResult
+        if (-not $pushSuccess) {
+            Set-HermesStatus -RootPath $RootPath -State $state -Status 'paused_with_user_notified' -Message $pushMessage
             return $state
         }
 
@@ -376,9 +386,11 @@ function Confirm-HermesTask {
 
     if ($Action -eq 'merge') {
         $mergeResult = Invoke-HermesMerge -RootPath $RootPath -State $state -Config $config
-        Write-HermesEvent -RootPath $RootPath -TaskId $TaskId -Stage 'merge' -Message $mergeResult.message -Data $mergeResult
-        if (-not $mergeResult.success) {
-            Set-HermesStatus -RootPath $RootPath -State $state -Status 'paused_with_user_notified' -Message $mergeResult.message
+        $mergeMessage = $mergeResult.message
+        $mergeSuccess = [bool]$mergeResult.success
+        Write-HermesEvent -RootPath $RootPath -TaskId $TaskId -Stage 'merge' -Message $mergeMessage -Data $mergeResult
+        if (-not $mergeSuccess) {
+            Set-HermesStatus -RootPath $RootPath -State $state -Status 'paused_with_user_notified' -Message $mergeMessage
             return $state
         }
 
