@@ -164,6 +164,7 @@ async function handleTelegramMessage(message) {
     }
     const taskId = parts[0];
     const action = parts.slice(1).join(' ') || 'git push';
+    await sendTelegramMessage(message.chat.id, `processing confirm: ${taskId} / ${action}`);
     try {
       const output = await runScript('confirm-task.ps1', ['-TaskId', taskId, '-Action', action]);
       await runScript('heartbeat.ps1');
@@ -175,6 +176,7 @@ async function handleTelegramMessage(message) {
   }
 
   try {
+    await sendTelegramMessage(message.chat.id, 'processing task...');
     const output = await runScript('invoke-task.ps1', ['-UserInput', text]);
     await runScript('heartbeat.ps1');
     await sendTelegramMessage(message.chat.id, formatTaskReply(output));
@@ -200,7 +202,18 @@ async function pollTelegram() {
       for (const update of updates) {
         setLastOffset(update.update_id);
         if (update.message) {
-          await handleTelegramMessage(update.message);
+          try {
+            await handleTelegramMessage(update.message);
+          } catch (error) {
+            console.error('handle message error', error.message);
+            if (update.message.chat && update.message.chat.id) {
+              try {
+                await sendTelegramMessage(update.message.chat.id, `gateway error: ${error.message}`);
+              } catch (sendError) {
+                console.error('send error notice failed', sendError.message);
+              }
+            }
+          }
         }
       }
     } catch (error) {
