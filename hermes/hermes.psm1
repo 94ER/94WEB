@@ -330,7 +330,8 @@ function Invoke-HermesHeartbeat {
     $states = Get-ChildItem -Path (Join-Path $RootPath 'runtime\state') -Filter '*.json' -ErrorAction SilentlyContinue | ForEach-Object {
         Get-Content $_.FullName -Raw | ConvertFrom-Json
     }
-    $active = @($states | Where-Object { $_.status -notin @('archived','completed') })
+    $taskStates = @($states | Where-Object { $_.PSObject.Properties.Name -contains 'status' -and $_.PSObject.Properties.Name -contains 'taskId' })
+    $active = @($taskStates | Where-Object { $_.status -notin @('archived','completed') })
     $dashboard = [ordered]@{
         system = if ($active.Count -gt 0) { 'running' } else { 'idle' }
         activeTasks = $active

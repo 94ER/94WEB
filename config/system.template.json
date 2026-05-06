@@ -3,11 +3,17 @@
   "rootMode": "single-root",
   "chatProvider": "telegram",
   "brain": {
-    "defaultProvider": "openai",
+    "defaultProvider": "deepseek",
     "fallbackProvider": "deepseek",
-    "reviewProvider": "claude",
+    "reviewProvider": "deepseek",
     "maxTokenBudgetPerTask": 120000,
-    "highCapabilityThreshold": 0.7
+    "highCapabilityThreshold": 0.7,
+    "apiCompat": "openai",
+    "deepseek": {
+      "baseUrl": "https://api.svips.org/v1",
+      "fallbackBaseUrl": "https://api1.svips.org/v1",
+      "model": "deepseek-v4-pro"
+    }
   },
   "monitoring": {
     "heartbeatMinutes": 5,

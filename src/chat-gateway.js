@@ -2,12 +2,12 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const express = require('express');
-const { Telegraf } = require('telegraf');
 require('dotenv').config({ path: path.join(__dirname, '..', 'config', '.env') });
 
 const root = path.join(__dirname, '..');
 const dashboardPath = path.join(root, 'dashboard', 'status.json');
 const sessionPath = path.join(root, 'runtime', 'state', 'chat-session.json');
+const offsetPath = path.join(root, 'runtime', 'state', 'telegram-offset.json');
 const powershell = 'powershell.exe';
 
 function ensureDir(filePath) {
@@ -16,7 +16,8 @@ function ensureDir(filePath) {
 
 function loadJson(filePath, fallback) {
   try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const raw = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
+    return JSON.parse(raw);
   } catch {
     return fallback;
   }
@@ -54,6 +55,161 @@ function formatStatus() {
   return lines.join('\n');
 }
 
+function formatTaskReply(rawOutput) {
+  try {
+    const data = JSON.parse(rawOutput);
+    const lines = [
+      `task accepted`,
+      `taskId: ${data.taskId}`,
+      `status: ${data.status}`,
+      `brain: ${data.brain?.provider || 'unknown'} / ${data.brain?.model || 'unknown'}`,
+      `branch: ${data.branchName || 'n/a'}`,
+      `next: ${data.pendingConfirmation || 'none'}`
+    ];
+    return lines.join('\n');
+  } catch {
+    return rawOutput || 'task accepted';
+  }
+}
+
+function formatConfirmReply(rawOutput) {
+  try {
+    const data = JSON.parse(rawOutput);
+    const lines = [
+      `task updated`,
+      `taskId: ${data.taskId}`,
+      `status: ${data.status}`,
+      `progress: ${data.progress}%`,
+      `next: ${data.pendingConfirmation || 'none'}`
+    ];
+    return lines.join('\n');
+  } catch {
+    return rawOutput || 'confirmation processed';
+  }
+}
+
+async function telegramApi(method, params = {}, usePost = false) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const url = `https://api.telegram.org/bot${token}/${method}`;
+
+  if (usePost) {
+    const body = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== null) {
+        body.append(key, String(value));
+      }
+    }
+    const res = await fetch(url, { method: 'POST', body });
+    const json = await res.json();
+    if (!json.ok) {
+      throw new Error(json.description || `${method} failed`);
+    }
+    return json.result;
+  }
+
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) {
+      qs.append(key, String(value));
+    }
+  }
+  const res = await fetch(qs.size ? `${url}?${qs.toString()}` : url);
+  const json = await res.json();
+  if (!json.ok) {
+    throw new Error(json.description || `${method} failed`);
+  }
+  return json.result;
+}
+
+async function sendTelegramMessage(chatId, text) {
+  return telegramApi('sendMessage', { chat_id: chatId, text }, true);
+}
+
+function getLastOffset() {
+  const data = loadJson(offsetPath, { updateId: 0 });
+  return Number(data.updateId || 0);
+}
+
+function setLastOffset(updateId) {
+  saveJson(offsetPath, { updateId });
+}
+
+async function handleTelegramMessage(message) {
+  const text = (message.text || '').trim();
+  if (!text) {
+    return;
+  }
+
+  saveJson(sessionPath, { provider: 'telegram', chatId: String(message.chat.id) });
+
+  if (text === '/start') {
+    await sendTelegramMessage(
+      message.chat.id,
+      'Hermes gateway is online. Send plain text to create a task, /status for dashboard, or /confirm <taskId> <git push|merge>.'
+    );
+    return;
+  }
+
+  if (text === '/status') {
+    await runScript('heartbeat.ps1');
+    await sendTelegramMessage(message.chat.id, formatStatus());
+    return;
+  }
+
+  if (text.startsWith('/confirm')) {
+    const parts = text.split(/\s+/).slice(1);
+    if (parts.length === 0) {
+      await sendTelegramMessage(message.chat.id, 'Usage: /confirm <taskId> [git push|merge]');
+      return;
+    }
+    const taskId = parts[0];
+    const action = parts.slice(1).join(' ') || 'git push';
+    try {
+      const output = await runScript('confirm-task.ps1', ['-TaskId', taskId, '-Action', action]);
+      await runScript('heartbeat.ps1');
+      await sendTelegramMessage(message.chat.id, formatConfirmReply(output));
+    } catch (error) {
+      await sendTelegramMessage(message.chat.id, `confirm failed: ${error.message}`);
+    }
+    return;
+  }
+
+  try {
+    const output = await runScript('invoke-task.ps1', ['-UserInput', text]);
+    await runScript('heartbeat.ps1');
+    await sendTelegramMessage(message.chat.id, formatTaskReply(output));
+  } catch (error) {
+    await sendTelegramMessage(message.chat.id, `task failed: ${error.message}`);
+  }
+}
+
+async function pollTelegram() {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) {
+    console.log('TELEGRAM_BOT_TOKEN is missing. Dashboard is running, chat gateway is idle.');
+    return;
+  }
+
+  const me = await telegramApi('getMe');
+  console.log(`telegram polling started for @${me.username}`);
+
+  while (true) {
+    try {
+      const offset = getLastOffset() + 1;
+      const updates = await telegramApi('getUpdates', { offset, timeout: 25 });
+      for (const update of updates) {
+        setLastOffset(update.update_id);
+        if (update.message) {
+          await handleTelegramMessage(update.message);
+        }
+      }
+    } catch (error) {
+      console.error('telegram polling error', error.message);
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
+}
+
 const app = express();
 app.get('/health', (_req, res) => res.json({ ok: true }));
 app.get('/status', (_req, res) => res.json(loadJson(dashboardPath, { system: 'idle', activeTasks: [], lastHeartbeat: null })));
@@ -63,73 +219,21 @@ app.listen(port, () => {
   console.log(`dashboard listening on http://localhost:${port}`);
 });
 
-const token = process.env.TELEGRAM_BOT_TOKEN;
-if (!token) {
-  console.log('TELEGRAM_BOT_TOKEN is missing. Dashboard is running, chat gateway is idle.');
-  process.exitCode = 0;
-} else {
-  const bot = new Telegraf(token);
-
-  bot.start(async (ctx) => {
-    saveJson(sessionPath, { provider: 'telegram', chatId: String(ctx.chat.id) });
-    await ctx.reply('Hermes gateway is online. Send plain text to create a task, /status for dashboard, or /confirm <taskId> <git push|merge>.');
-  });
-
-  bot.command('status', async (ctx) => {
+const intervalMs = 5 * 60 * 1000;
+setInterval(async () => {
+  const session = loadJson(sessionPath, null);
+  if (!session || !session.chatId) {
+    return;
+  }
+  try {
     await runScript('heartbeat.ps1');
-    await ctx.reply(formatStatus());
-  });
+    await sendTelegramMessage(session.chatId, formatStatus());
+  } catch (error) {
+    console.error('heartbeat send failed', error.message);
+  }
+}, intervalMs);
 
-  bot.command('confirm', async (ctx) => {
-    const parts = ctx.message.text.split(/\s+/).slice(1);
-    if (parts.length === 0) {
-      await ctx.reply('Usage: /confirm <taskId> [git push|merge]');
-      return;
-    }
-    const taskId = parts[0];
-    const action = parts.slice(1).join(' ') || 'git push';
-    try {
-      const output = await runScript('confirm-task.ps1', ['-TaskId', taskId, '-Action', action]);
-      await runScript('heartbeat.ps1');
-      await ctx.reply(output || `confirmed ${taskId} ${action}`);
-    } catch (error) {
-      await ctx.reply(`confirm failed: ${error.message}`);
-    }
-  });
-
-  bot.on('text', async (ctx) => {
-    const text = ctx.message.text.trim();
-    if (!text || text.startsWith('/')) {
-      return;
-    }
-    saveJson(sessionPath, { provider: 'telegram', chatId: String(ctx.chat.id) });
-    try {
-      const output = await runScript('invoke-task.ps1', ['-UserInput', text]);
-      await runScript('heartbeat.ps1');
-      await ctx.reply(output || 'task accepted');
-    } catch (error) {
-      await ctx.reply(`task failed: ${error.message}`);
-    }
-  });
-
-  const intervalMs = 5 * 60 * 1000;
-  setInterval(async () => {
-    const session = loadJson(sessionPath, null);
-    if (!session || !session.chatId) {
-      return;
-    }
-    try {
-      await runScript('heartbeat.ps1');
-      await bot.telegram.sendMessage(session.chatId, formatStatus());
-    } catch (error) {
-      console.error('heartbeat send failed', error.message);
-    }
-  }, intervalMs);
-
-  bot.launch().then(() => {
-    console.log('telegram gateway started');
-  });
-
-  process.once('SIGINT', () => bot.stop('SIGINT'));
-  process.once('SIGTERM', () => bot.stop('SIGTERM'));
-}
+pollTelegram().catch((error) => {
+  console.error('telegram gateway fatal', error.message);
+  process.exit(1);
+});

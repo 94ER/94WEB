@@ -15,3 +15,85 @@ This file stores human-readable lifecycle events for each task.
 - [2026-05-06T22:22:40+08:00] [20260506-222239974] [executing] TRAE MCP execution completed
 - [2026-05-06T22:22:40+08:00] [20260506-222239974] [awaiting_user_confirmation] waiting for user confirmation: git push
 - [2026-05-06T22:23:03+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-06T22:55:49+08:00] [20260506-222239974] [delivery] GitHub remote settings or token are missing.
+- [2026-05-06T22:55:49+08:00] [20260506-222239974] [paused_with_user_notified] GitHub remote settings or token are missing.
+- [2026-05-06T23:28:34+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T01:27:19+08:00] [20260507-012719418] [queued] task created
+- [2026-05-07T01:27:19+08:00] [20260507-012719418] [analyzing] GitNexus memory loaded
+- [2026-05-07T01:27:19+08:00] [20260507-012719418] [brain_selected] brain provider selected: deepseek
+- [2026-05-07T01:27:19+08:00] [20260507-012719418] [planning] RecursiveMAS plan completed
+- [2026-05-07T01:27:19+08:00] [20260507-012719418] [executing] TRAE MCP execution completed
+- [2026-05-07T01:27:19+08:00] [20260507-012719418] [awaiting_user_confirmation] waiting for user confirmation: git push
+- [2026-05-07T01:44:26+08:00] [HEARTBEAT] system=running activeTasks=3
+- [2026-05-07T01:44:56+08:00] [HEARTBEAT] system=running activeTasks=3
+- [2026-05-07T01:45:05+08:00] [HEARTBEAT] system=running activeTasks=3
+- [2026-05-07T01:45:26+08:00] [HEARTBEAT] system=running activeTasks=3
+- [2026-05-07T01:45:55+08:00] [HEARTBEAT] system=idle activeTasks=0
+- [2026-05-07T01:45:56+08:00] [HEARTBEAT] system=idle activeTasks=0
+- [2026-05-07T01:46:26+08:00] [HEARTBEAT] system=idle activeTasks=0
+- [2026-05-07T01:46:56+08:00] [HEARTBEAT] system=idle activeTasks=0
+- [2026-05-07T01:47:26+08:00] [HEARTBEAT] system=idle activeTasks=0
+- [2026-05-07T01:47:56+08:00] [HEARTBEAT] system=idle activeTasks=0
+- [2026-05-07T01:48:26+08:00] [HEARTBEAT] system=idle activeTasks=0
+- [2026-05-07T01:48:57+08:00] [HEARTBEAT] system=idle activeTasks=0
+- [2026-05-07T01:49:27+08:00] [HEARTBEAT] system=idle activeTasks=0
+- [2026-05-07T01:49:44+08:00] [20260507-014944209] [queued] task created
+- [2026-05-07T01:49:44+08:00] [20260507-014944209] [analyzing] GitNexus memory loaded
+- [2026-05-07T01:49:57+08:00] [HEARTBEAT] system=running activeTasks=1
+- [2026-05-07T01:50:27+08:00] [HEARTBEAT] system=running activeTasks=1
+- [2026-05-07T01:50:44+08:00] [20260507-014944209] [brain_selected] brain provider selected: deepseek
+- [2026-05-07T01:50:44+08:00] [20260507-014944209] [planning] RecursiveMAS plan completed
+- [2026-05-07T01:50:44+08:00] [20260507-014944209] [executing] TRAE MCP execution completed
+- [2026-05-07T01:50:44+08:00] [20260507-014944209] [awaiting_user_confirmation] waiting for user confirmation: git push
+- [2026-05-07T01:50:57+08:00] [HEARTBEAT] system=running activeTasks=1
+- [2026-05-07T01:51:27+08:00] [HEARTBEAT] system=running activeTasks=1
+- [2026-05-07T01:51:57+08:00] [HEARTBEAT] system=running activeTasks=1
+- [2026-05-07T01:52:21+08:00] [HEARTBEAT] system=running activeTasks=1
+- [2026-05-07T01:52:27+08:00] [HEARTBEAT] system=running activeTasks=1
+- [2026-05-07T01:52:57+08:00] [HEARTBEAT] system=running activeTasks=1
+- [2026-05-07T01:53:27+08:00] [HEARTBEAT] system=running activeTasks=1
+- [2026-05-07T01:53:57+08:00] [HEARTBEAT] system=running activeTasks=1
+- [2026-05-07T01:54:27+08:00] [HEARTBEAT] system=running activeTasks=1
+- [2026-05-07T01:54:57+08:00] [HEARTBEAT] system=running activeTasks=1
+- [2026-05-07T01:55:27+08:00] [HEARTBEAT] system=running activeTasks=1
+- [2026-05-07T01:55:57+08:00] [HEARTBEAT] system=running activeTasks=1
+- [2026-05-07T01:56:22+08:00] [20260507-015622282] [queued] task created
+- [2026-05-07T01:56:22+08:00] [20260507-015622282] [analyzing] GitNexus memory loaded
+- [2026-05-07T01:56:27+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T01:56:57+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T01:57:27+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T01:57:42+08:00] [20260507-015622282] [brain_selected] brain provider selected: deepseek
+- [2026-05-07T01:57:42+08:00] [20260507-015622282] [planning] RecursiveMAS plan completed
+- [2026-05-07T01:57:42+08:00] [20260507-015622282] [executing] TRAE MCP execution completed
+- [2026-05-07T01:57:42+08:00] [20260507-015622282] [awaiting_user_confirmation] waiting for user confirmation: git push
+- [2026-05-07T01:57:46+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T01:57:50+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T01:57:52+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T01:57:57+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T01:58:49+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T01:59:19+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T01:59:49+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T02:00:02+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T02:00:20+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T02:00:32+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T02:00:50+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T02:00:52+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T02:01:03+08:00] [HEARTBEAT] system=running activeTasks=2
+- [2026-05-07T02:01:09+08:00] [20260507-020109684] [queued] task created
+- [2026-05-07T02:01:09+08:00] [20260507-020109684] [analyzing] GitNexus memory loaded
+- [2026-05-07T02:01:20+08:00] [HEARTBEAT] system=running activeTasks=3
+- [2026-05-07T02:01:32+08:00] [20260507-020109684] [brain_selected] brain provider selected: deepseek
+- [2026-05-07T02:01:32+08:00] [20260507-020109684] [planning] RecursiveMAS plan completed
+- [2026-05-07T02:01:32+08:00] [20260507-020109684] [executing] TRAE MCP execution completed
+- [2026-05-07T02:01:32+08:00] [20260507-020109684] [awaiting_user_confirmation] waiting for user confirmation: git push
+- [2026-05-07T02:01:33+08:00] [HEARTBEAT] system=running activeTasks=3
+- [2026-05-07T02:01:36+08:00] [HEARTBEAT] system=running activeTasks=3
+- [2026-05-07T02:01:50+08:00] [HEARTBEAT] system=running activeTasks=3
+- [2026-05-07T02:02:03+08:00] [HEARTBEAT] system=running activeTasks=3
+- [2026-05-07T02:02:20+08:00] [HEARTBEAT] system=running activeTasks=3
+- [2026-05-07T02:02:33+08:00] [HEARTBEAT] system=running activeTasks=3
+- [2026-05-07T02:02:50+08:00] [HEARTBEAT] system=running activeTasks=3
+- [2026-05-07T02:03:03+08:00] [HEARTBEAT] system=running activeTasks=3
+- [2026-05-07T02:03:20+08:00] [HEARTBEAT] system=running activeTasks=3
+- [2026-05-07T02:03:33+08:00] [HEARTBEAT] system=running activeTasks=3
+- [2026-05-07T02:03:50+08:00] [HEARTBEAT] system=running activeTasks=3
