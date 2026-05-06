@@ -1,0 +1,46 @@
+﻿{
+  "systemName": "ClosedLoopAITeam",
+  "rootMode": "single-root",
+  "chatProvider": "telegram",
+  "brain": {
+    "defaultProvider": "openai",
+    "fallbackProvider": "deepseek",
+    "reviewProvider": "claude",
+    "maxTokenBudgetPerTask": 120000,
+    "highCapabilityThreshold": 0.7
+  },
+  "monitoring": {
+    "heartbeatMinutes": 5,
+    "dashboardPath": "dashboard/status.json"
+  },
+  "security": {
+    "requireConfirmationForPackageInstall": true,
+    "requireConfirmationForGitPush": true,
+    "requireConfirmationForMerge": true
+  },
+  "github": {
+    "defaultBranch": "main",
+    "taskBranchPrefix": "ai-task-",
+    "repositoryUrl": "",
+    "repositoryOwner": "",
+    "repositoryName": ""
+  },
+  "credentials": {
+    "githubTokenEnv": "GITHUB_TOKEN",
+    "telegramBotTokenEnv": "TELEGRAM_BOT_TOKEN",
+    "discordBotTokenEnv": "DISCORD_BOT_TOKEN",
+    "openAiApiKeyEnv": "OPENAI_API_KEY",
+    "anthropicApiKeyEnv": "ANTHROPIC_API_KEY",
+    "deepSeekApiKeyEnv": "DEEPSEEK_API_KEY",
+    "geminiApiKeyEnv": "GEMINI_API_KEY",
+    "xaiApiKeyEnv": "XAI_API_KEY"
+  },
+  "paths": {
+    "state": "runtime/state",
+    "events": "runtime/events",
+    "checkpoints": "runtime/checkpoints",
+    "tasks": "tasks",
+    "logs": "logs",
+    "repos": "repos"
+  }
+}

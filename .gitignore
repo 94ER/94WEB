@@ -1,0 +1,9 @@
+downloads/
+tools/
+runtime/
+tasks/archive/
+tasks/inbox/
+logs/*.json
+dashboard/status.json
+config/.env
+node_modules/
