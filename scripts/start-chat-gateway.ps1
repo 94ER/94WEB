@@ -6,7 +6,12 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
-    & node src\chat-gateway.js
+    $nodeExe = Join-Path $root 'tools\nodejs\node.exe'
+    if (Test-Path $nodeExe) {
+        & $nodeExe src\chat-gateway.js
+    } else {
+        & node src\chat-gateway.js
+    }
 } finally {
     Pop-Location
 }

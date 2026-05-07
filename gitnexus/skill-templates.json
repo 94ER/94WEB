@@ -23,6 +23,12 @@
                           "title":  "Task Template 20260507-100139958",
                           "pattern":  "recursive collaboration produced an executable plan",
                           "createdAt":  "2026-05-07T10:07:44.6979119+08:00"
+                      },
+                      {
+                          "summary":  "Execution result is acceptable for closed-loop handoff.",
+                          "title":  "Task Template 20260507-100833958",
+                          "pattern":  "recursive collaboration produced an executable plan",
+                          "createdAt":  "2026-05-07T10:09:50.0290367+08:00"
                       }
                   ]
 }
