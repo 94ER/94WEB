@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$TaskId,
-    [string]$Action = 'git push'
+    [string]$Action = 'auto'
 )
 
 Set-StrictMode -Version Latest

@@ -271,6 +271,7 @@ function Start-HermesTask {
         pendingConfirmation = $null
         branchName = "{0}{1}" -f $config.github.taskBranchPrefix, $TaskId
         brain = $null
+        analysis = $null
         plan = $null
         execution = $null
         review = $null
@@ -286,6 +287,7 @@ function Start-HermesTask {
     $brainSelection = Select-BrainProvider -UserInput $UserInput -Budget $state.costBudget -Memory $memory
     $analysis = Invoke-BrainAnalysis -Provider $brainSelection.provider -UserInput $UserInput -Memory $memory
     $state.brain = $brainSelection
+    $state.analysis = $analysis
     $state.costUsed += $brainSelection.estimatedCost
     $state.progress = 25
     Write-HermesEvent -RootPath $RootPath -TaskId $TaskId -Stage 'brain_selected' -Message ("brain provider selected: {0}" -f $brainSelection.provider) -Data $brainSelection
@@ -354,11 +356,14 @@ function Confirm-HermesTask {
     param(
         [string]$RootPath,
         [string]$TaskId,
-        [string]$Action = 'git push'
+        [string]$Action = ''
     )
 
     $config = Get-HermesConfig -RootPath $RootPath
     $state = Get-HermesState -RootPath $RootPath -TaskId $TaskId
+    if (-not $Action -or $Action -eq 'auto') {
+        $Action = if ($state.pendingConfirmation) { [string]$state.pendingConfirmation } else { 'git push' }
+    }
 
     if ($Action -eq 'git push') {
         $pushResult = Invoke-HermesGitPush -RootPath $RootPath -State $state -Config $config

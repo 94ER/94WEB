@@ -45,30 +45,62 @@ function runScript(scriptName, args = []) {
 function formatStatus() {
   const dashboard = loadJson(dashboardPath, { system: 'idle', activeTasks: [], lastHeartbeat: null });
   const lines = [
-    `system: ${dashboard.system}`,
-    `active tasks: ${dashboard.activeTasks.length}`,
-    `last heartbeat: ${dashboard.lastHeartbeat || 'n/a'}`
+    `目前系統：${dashboard.system}`,
+    `活躍任務：${dashboard.activeTasks.length}`,
+    `最後心跳：${dashboard.lastHeartbeat || 'n/a'}`
   ];
   for (const task of dashboard.activeTasks.slice(0, 5)) {
-    lines.push(`- ${task.taskId} | ${task.status} | ${task.progress}% | ${task.pendingConfirmation || 'none'}`);
+    lines.push(`- ${task.taskId} | ${task.status} | ${task.progress}% | 下一步：${task.pendingConfirmation || 'none'}`);
   }
   return lines.join('\n');
+}
+
+function listPendingTasks() {
+  const stateDir = path.join(root, 'runtime', 'state');
+  const items = fs.existsSync(stateDir)
+    ? fs.readdirSync(stateDir)
+        .filter((name) => name.endsWith('.json') && name !== 'chat-session.json' && name !== 'telegram-offset.json')
+        .map((name) => loadJson(path.join(stateDir, name), null))
+        .filter((item) => item && item.taskId && item.status === 'awaiting_user_confirmation')
+    : [];
+
+  if (items.length === 0) {
+    return '目前沒有待確認任務。';
+  }
+
+  const lines = ['待確認任務：'];
+  for (const task of items.slice(0, 10)) {
+    lines.push(`- ${task.taskId} | ${task.pendingConfirmation || 'none'} | ${summarizeText(task.userInput, 60)}`);
+    lines.push(`  指令：/confirm ${task.taskId}`);
+  }
+  return lines.join('\n');
+}
+
+function summarizeText(text, max = 220) {
+  if (!text) return 'n/a';
+  const oneLine = String(text).replace(/\s+/g, ' ').trim();
+  return oneLine.length > max ? `${oneLine.slice(0, max)}...` : oneLine;
 }
 
 function formatTaskReply(rawOutput) {
   try {
     const data = JSON.parse(rawOutput);
     const lines = [
-      `task accepted`,
-      `taskId: ${data.taskId}`,
-      `status: ${data.status}`,
-      `brain: ${data.brain?.provider || 'unknown'} / ${data.brain?.model || 'unknown'}`,
-      `branch: ${data.branchName || 'n/a'}`,
-      `next: ${data.pendingConfirmation || 'none'}`
+      '已收到你的需求並建立任務。',
+      `你的訊息：${summarizeText(data.userInput, 160)}`,
+      `taskId：${data.taskId}`,
+      `目前狀態：${data.status}`,
+      `大腦模型：${data.brain?.provider || 'unknown'} / ${data.brain?.model || 'unknown'}`,
+      `分析摘要：${summarizeText(data.analysis?.summary || data.plan?.summary || 'n/a')}`,
+      `工作分支：${data.branchName || 'n/a'}`,
+      `下一步：${data.pendingConfirmation || 'none'}`
     ];
+    if (data.pendingConfirmation) {
+      lines.push(`請直接回覆：/confirm ${data.taskId}`);
+    }
     return lines.join('\n');
   } catch {
-    return rawOutput || 'task accepted';
+    return rawOutput || '已收到任務。';
   }
 }
 
@@ -76,15 +108,21 @@ function formatConfirmReply(rawOutput) {
   try {
     const data = JSON.parse(rawOutput);
     const lines = [
-      `task updated`,
-      `taskId: ${data.taskId}`,
-      `status: ${data.status}`,
-      `progress: ${data.progress}%`,
-      `next: ${data.pendingConfirmation || 'none'}`
+      '任務狀態已更新。',
+      `taskId：${data.taskId}`,
+      `目前狀態：${data.status}`,
+      `進度：${data.progress}%`,
+      `下一步：${data.pendingConfirmation || 'none'}`
     ];
+    if (data.pendingConfirmation) {
+      lines.push(`如要繼續，請輸入：/confirm ${data.taskId}`);
+    }
+    if (data.status === 'archived') {
+      lines.push('這筆任務已完成並歸檔。');
+    }
     return lines.join('\n');
   } catch {
-    return rawOutput || 'confirmation processed';
+    return rawOutput || '確認已處理。';
   }
 }
 
@@ -145,7 +183,7 @@ async function handleTelegramMessage(message) {
   if (text === '/start') {
     await sendTelegramMessage(
       message.chat.id,
-      'Hermes gateway is online. Send plain text to create a task, /status for dashboard, or /confirm <taskId> <git push|merge>.'
+      'Hermes 已上線。直接用自然語言發需求給我即可，我會回覆任務內容、處理狀態與下一步。可使用 /status 查看系統、/pending 查看待確認任務、/confirm <taskId> 繼續下一步。'
     );
     return;
   }
@@ -156,32 +194,37 @@ async function handleTelegramMessage(message) {
     return;
   }
 
+  if (text === '/pending') {
+    await sendTelegramMessage(message.chat.id, listPendingTasks());
+    return;
+  }
+
   if (text.startsWith('/confirm')) {
     const parts = text.split(/\s+/).slice(1);
     if (parts.length === 0) {
-      await sendTelegramMessage(message.chat.id, 'Usage: /confirm <taskId> [git push|merge]');
+      await sendTelegramMessage(message.chat.id, '用法：/confirm <taskId> [git push|merge]\n也可直接輸入：/confirm <taskId>');
       return;
     }
     const taskId = parts[0];
-    const action = parts.slice(1).join(' ') || 'git push';
-    await sendTelegramMessage(message.chat.id, `processing confirm: ${taskId} / ${action}`);
+    const action = parts.slice(1).join(' ') || 'auto';
+    await sendTelegramMessage(message.chat.id, `已收到確認指令，正在處理。\ntaskId：${taskId}\naction：${action}`);
     try {
       const output = await runScript('confirm-task.ps1', ['-TaskId', taskId, '-Action', action]);
       await runScript('heartbeat.ps1');
       await sendTelegramMessage(message.chat.id, formatConfirmReply(output));
     } catch (error) {
-      await sendTelegramMessage(message.chat.id, `confirm failed: ${error.message}`);
+      await sendTelegramMessage(message.chat.id, `確認失敗：${error.message}`);
     }
     return;
   }
 
   try {
-    await sendTelegramMessage(message.chat.id, 'processing task...');
+    await sendTelegramMessage(message.chat.id, `已收到你的需求，正在交給 Hermes 與 Brain 分析。\n你的訊息：${summarizeText(text, 160)}`);
     const output = await runScript('invoke-task.ps1', ['-UserInput', text]);
     await runScript('heartbeat.ps1');
     await sendTelegramMessage(message.chat.id, formatTaskReply(output));
   } catch (error) {
-    await sendTelegramMessage(message.chat.id, `task failed: ${error.message}`);
+    await sendTelegramMessage(message.chat.id, `任務處理失敗：${error.message}`);
   }
 }
 
@@ -208,7 +251,7 @@ async function pollTelegram() {
             console.error('handle message error', error.message);
             if (update.message.chat && update.message.chat.id) {
               try {
-                await sendTelegramMessage(update.message.chat.id, `gateway error: ${error.message}`);
+                await sendTelegramMessage(update.message.chat.id, `gateway 錯誤：${error.message}`);
               } catch (sendError) {
                 console.error('send error notice failed', sendError.message);
               }
