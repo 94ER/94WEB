@@ -6,6 +6,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'use-utf8.ps1')
 . (Join-Path $PSScriptRoot 'use-local-tools.ps1')
 . (Join-Path $PSScriptRoot 'load-env.ps1')
 
