@@ -29,6 +29,13 @@
                               "provider":  "deepseek",
                               "taskId":  "20260507-095805742",
                               "createdAt":  "2026-05-07T09:59:25.1433746+08:00"
+                          },
+                          {
+                              "input":  "請用DeepSeek分析目前專案，並建立一個測試任務",
+                              "result":  "approved",
+                              "provider":  "deepseek",
+                              "taskId":  "20260507-100139958",
+                              "createdAt":  "2026-05-07T10:07:44.7298632+08:00"
                           }
                       ]
 }
