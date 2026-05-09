@@ -8,7 +8,12 @@ const root = path.join(__dirname, '..');
 const dashboardPath = path.join(root, 'dashboard', 'status.json');
 const sessionPath = path.join(root, 'runtime', 'state', 'chat-session.json');
 const offsetPath = path.join(root, 'runtime', 'state', 'telegram-offset.json');
+const hermesPromptPath = path.join(root, 'hermes_system_prompt.md');
 const powershell = 'powershell.exe';
+
+const HERMES_PROMPT = fs.existsSync(hermesPromptPath)
+  ? fs.readFileSync(hermesPromptPath, 'utf8').replace(/^\uFEFF/, '')
+  : '';
 
 function ensureDir(filePath) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -26,6 +31,16 @@ function loadJson(filePath, fallback) {
 function saveJson(filePath, data) {
   ensureDir(filePath);
   fs.writeFileSync(filePath, `\uFEFF${JSON.stringify(data, null, 2)}`);
+}
+
+function getSession() {
+  return loadJson(sessionPath, { provider: 'telegram', chatId: null, mode: 'pm' });
+}
+
+function saveSession(patch) {
+  const session = { ...getSession(), ...patch };
+  saveJson(sessionPath, session);
+  return session;
 }
 
 function runScript(scriptName, args = []) {
@@ -46,6 +61,351 @@ function summarizeText(text, max = 220) {
   if (!text) return 'n/a';
   const oneLine = String(text).replace(/\s+/g, ' ').trim();
   return oneLine.length > max ? `${oneLine.slice(0, max)}...` : oneLine;
+}
+
+function detectLanguage(text) {
+  const source = String(text || '');
+  const zhCount = (source.match(/[\u4e00-\u9fff]/g) || []).length;
+  const enCount = (source.match(/[A-Za-z]/g) || []).length;
+  return zhCount >= enCount ? 'zh' : 'en';
+}
+
+function isGreeting(text) {
+  return /^(hi|hello|hey|yo|你好|嗨|哈囉|哈喽|在嗎|在吗|早安|午安|晚安)[!！,.，\s]*$/i.test(String(text || '').trim());
+}
+
+function isAffirmative(text) {
+  return /^(好|好的|可以|開始|開始吧|對|對的|沒錯|是|是的|ok|okay|yes|y|go|開始安排|執行吧|就這樣|這樣對|確認)$/i.test(
+    String(text || '').trim()
+  );
+}
+
+function isNegative(text) {
+  return /^(不要|不對|不是|先不要|先等等|等等|no|n|取消|改一下|不行)$/i.test(String(text || '').trim());
+}
+
+function wantsRecommendation(text) {
+  return /^(照你建議|用你建議的|你決定|你建議就好|你判斷|依你建議|recommend|your call)$/i.test(String(text || '').trim());
+}
+
+function pickDraftOptionKey(text) {
+  const normalized = String(text || '').trim().toLowerCase();
+  if (/^(a|方案a|選a|選方案a|a方案)$/i.test(normalized)) return 'A';
+  if (/^(b|方案b|選b|選方案b|b方案)$/i.test(normalized)) return 'B';
+  return null;
+}
+
+function inferClarifyingQuestion(text) {
+  const normalized = String(text || '').trim();
+  if (!normalized) {
+    return '你現在最想先處理哪件事？';
+  }
+  if (/研究|分析|競品|market|research/i.test(normalized)) {
+    return '你最想先看哪一塊？功能、定價，還是他們怎麼推廣？';
+  }
+  if (/網站|web|landing|頁面/i.test(normalized)) {
+    return '這個網站最主要是給誰看？作品集、公司介紹，還是賣產品用？';
+  }
+  if (/app|系統|平台|產品/i.test(normalized)) {
+    return '這個需求裡，你現在最重視的是哪一件事？功能、速度，還是先做 MVP？';
+  }
+  return '這件事裡，你現在最想先解決的是哪個重點？';
+}
+
+function looksLikeTask(text) {
+  const normalized = String(text || '').trim();
+  if (!normalized) return false;
+  if (isGreeting(normalized)) return false;
+  return /幫我|請|做|建立|修|改|研究|分析|規劃|設計|寫|安裝|部署|檢查|優化|處理|建|做一個|help|build|create|fix|plan|design|analyze|install|deploy|review/i.test(
+    normalized
+  );
+}
+
+function isVagueTask(text) {
+  const normalized = String(text || '').trim();
+  if (!looksLikeTask(normalized)) return false;
+  if (normalized.length <= 8) return true;
+  return /幫我看看|幫我處理一下|研究一下|做一下|弄一下|看一下|優化一下|處理一下|something|一下$/i.test(normalized);
+}
+
+const intakeQuestions = [
+  { key: 'goal', title: '目標', question: '這次你最想先做出的結果是什麼？' },
+  { key: 'audience', title: '對象', question: '這個東西主要是給誰用、給誰看，或替誰解決問題？' },
+  { key: 'priority', title: '優先順序', question: '你現在比較重視哪一個？速度、完整度，還是先做 MVP？' },
+  { key: 'constraints', title: '限制條件', question: '有沒有時程、技術、風格、預算或其他限制？沒有就回我「沒有」。' }
+];
+
+function createIntakeState(userInput) {
+  return {
+    originalInput: userInput,
+    answers: {},
+    stepIndex: 0
+  };
+}
+
+function buildIntakeQuestion(state) {
+  const question = intakeQuestions[state?.stepIndex || 0];
+  if (!question) return null;
+  return [
+    '我先不急著開始做，先幫你把需求整理清楚。',
+    `你剛剛想做的是：${summarizeText(state.originalInput, 120)}`,
+    '',
+    `第 ${(state.stepIndex || 0) + 1}/${intakeQuestions.length} 題`,
+    question.question,
+    '',
+    '你直接像聊天一樣回我就可以。'
+  ].join('\n');
+}
+
+function buildIntakeKeyboard(state) {
+  const isLast = (state?.stepIndex || 0) >= intakeQuestions.length - 1;
+  const rows = [[{ text: '這題先跳過', callback_data: 'intake:skip' }]];
+  rows.push([{ text: isLast ? '先幫我出規劃' : '先整理目前資訊', callback_data: 'intake:finish' }]);
+  return { inline_keyboard: rows };
+}
+
+function buildArchitectureHints(source) {
+  const lower = String(source || '').toLowerCase();
+  if (/網站|web|landing|頁面|frontend|ui|官網|品牌/.test(lower)) {
+    return [
+      '資訊架構：首頁、核心頁面、內容區塊與 CTA',
+      '呈現層：視覺風格、文案方向、互動流程',
+      '支援層：表單、後台資料來源、追蹤與部署'
+    ];
+  }
+  if (/api|後端|backend|資料庫|database|auth|server|架構/.test(lower)) {
+    return [
+      '服務層：API 邊界、權限與主要流程',
+      '資料層：資料模型、儲存方式與關聯設計',
+      '交付層：測試、部署、監控與後續擴充'
+    ];
+  }
+  if (/研究|分析|競品|market|research|review/.test(lower)) {
+    return [
+      '分析範圍：比較對象、維度與輸出格式',
+      '整理方式：先抓結論，再補證據與細節',
+      '交付形式：摘要版、比較表或建議清單'
+    ];
+  }
+  return [
+    '需求層：先對齊目標、範圍與優先級',
+    '方案層：整理執行順序、主要模組與風險',
+    '交付層：確認驗證方式、節點與完成標準'
+  ];
+}
+
+function compileRequirementInput(draft) {
+  if (!draft?.userInput) return '';
+  const answers = draft.intakeAnswers || {};
+  const lines = [
+    draft.userInput,
+    '',
+    '需求填寫：',
+    `- 目標：${answers.goal || '未指定'}`,
+    `- 對象：${answers.audience || '未指定'}`,
+    `- 優先順序：${answers.priority || '未指定'}`,
+    `- 限制條件：${answers.constraints || '未指定'}`
+  ];
+  if (draft.options && draft.selectedOption) {
+    const choice = draft.options.choices.find((item) => item.key === draft.selectedOption);
+    if (choice) {
+      lines.push(`- 偏好方案：${choice.key}. ${choice.title}`);
+      lines.push(`- 方案說明：${choice.summary}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function buildDraftPlan(draft) {
+  const text = summarizeText(draft?.userInput, 120);
+  const answers = draft?.intakeAnswers || {};
+  const source = compileRequirementInput(draft);
+  const architectureHints = buildArchitectureHints(source);
+  const lines = [
+    `📌 任務：${text}`,
+    `🎯 目標：${answers.goal || '先把這件事整理成可執行的任務，並推進到下一個閉環節點。'}`,
+    '',
+    '🧾 我先幫你整理好的需求：',
+    `- 主要對象：${answers.audience || '你還沒指定，我會先用通用假設規劃'}`,
+    `- 優先順序：${answers.priority || '你還沒指定，我會先用平衡方案規劃'}`,
+    `- 限制條件：${answers.constraints || '目前沒有明確限制'}`,
+    '',
+    '🏗️ 我建議的架構切法：',
+    `1. ${architectureHints[0]}`,
+    `2. ${architectureHints[1]}`,
+    `3. ${architectureHints[2]}`,
+    '',
+    '⚠️ 我現在還不會開始執行；這一版只是先把需求和架構方向整理給你看。',
+  ];
+
+  const options = draft?.options || buildDraftOptions(source);
+  if (options) {
+    const selected = options.choices.find((item) => item.key === draft?.selectedOption);
+    lines.push('');
+    lines.push('我先幫你整理成兩種走法：');
+    for (const choice of options.choices) {
+      const prefix = selected?.key === choice.key ? '✅' : '•';
+      lines.push(`${prefix} ${choice.key}. ${choice.title}`);
+      lines.push(`  ${choice.summary}`);
+    }
+    lines.push('');
+    lines.push(`我目前比較建議：${options.recommendedKey}. ${options.recommendation}`);
+    lines.push('你可以直接按按鈕選 A 或 B；也可以回我「照你建議」。');
+  }
+
+  lines.push('');
+  lines.push('如果這份需求整理和架構方向對了，你再按「這份規劃可以，開始安排」。');
+  return lines.join('\n');
+}
+
+function buildDraftOptions(userInput) {
+  const source = String(userInput || '').trim().toLowerCase();
+  if (!source) return null;
+
+  if (/網站|web|landing|頁面|品牌|官網|首頁|frontend|ui/.test(source)) {
+    return {
+      recommendedKey: 'A',
+      recommendation: '先做速度優先的 MVP，比較快看到成果，也比較適合先驗證方向。',
+      choices: [
+        { key: 'A', title: '速度優先 MVP', summary: '先把核心頁面與主要訊息做出來，快速上線驗證。' },
+        { key: 'B', title: '完整品牌版', summary: '先把整體視覺、內容層次與完整頁面一次規劃好。' }
+      ]
+    };
+  }
+
+  if (/api|後端|backend|資料庫|database|auth|系統架構|architecture|平台/.test(source)) {
+    return {
+      recommendedKey: 'A',
+      recommendation: '先走可快速交付的單體方案，能更快落地；之後再視需要擴充。',
+      choices: [
+        { key: 'A', title: '快速交付版', summary: '先用較簡潔的單體架構，把主流程與驗證先做穩。' },
+        { key: 'B', title: '可擴充架構版', summary: '一開始就把模組邊界、擴充性與長期維護一起納入。' }
+      ]
+    };
+  }
+
+  if (/研究|分析|競品|market|research|review|審查/.test(source)) {
+    return {
+      recommendedKey: 'A',
+      recommendation: '先做快速摘要版，能先抓出方向；如果有需要，再往深度分析展開。',
+      choices: [
+        { key: 'A', title: '快速摘要版', summary: '先整理關鍵差異、重點結論與可行建議。' },
+        { key: 'B', title: '深度比較版', summary: '連同細節拆解、資料整理與多維度比較一起做完整。' }
+      ]
+    };
+  }
+
+  if (/app|mvp|產品|product|功能規劃|roadmap|需求/.test(source)) {
+    return {
+      recommendedKey: 'A',
+      recommendation: '先切 MVP 較符合大多數情境，能先驗證核心價值，再擴到第二階段。',
+      choices: [
+        { key: 'A', title: '先做 MVP', summary: '先聚焦最小可用版本，把關鍵價值先做出來。' },
+        { key: 'B', title: '完整一期版', summary: '直接把第一期需求範圍一次規劃得比較完整。' }
+      ]
+    };
+  }
+
+  return {
+    recommendedKey: 'A',
+    recommendation: '先用較小、較快的方案往前推，通常比較符合先看結果的需求。',
+    choices: [
+      { key: 'A', title: '先快後穩', summary: '先把可用版本做出來，再逐步補強與優化。' },
+      { key: 'B', title: '先穩後快', summary: '先把規劃與結構想完整，再開始執行。' }
+    ]
+  };
+}
+
+function buildDraftKeyboard(options) {
+  const firstRow = [];
+  if (options?.choices?.some((item) => item.key === 'A')) {
+    firstRow.push({ text: `選 A：${options.choices.find((item) => item.key === 'A').title}`, callback_data: 'draft:option:A' });
+  }
+  if (options?.choices?.some((item) => item.key === 'B')) {
+    firstRow.push({ text: `選 B：${options.choices.find((item) => item.key === 'B').title}`, callback_data: 'draft:option:B' });
+  }
+  const rows = [];
+  if (firstRow.length) {
+    rows.push(firstRow);
+  }
+  rows.push([
+    { text: '這份規劃可以，開始安排', callback_data: 'draft:start' },
+    { text: '我再補充需求', callback_data: 'draft:revise' }
+  ]);
+  rows.push([{ text: '跳過規劃，直接執行', callback_data: 'draft:force' }]);
+  return { inline_keyboard: rows };
+}
+
+function buildDraftPayload(userInput, intakeAnswers = {}, selectedOption = null) {
+  const compiledSource = [
+    userInput,
+    intakeAnswers.goal,
+    intakeAnswers.audience,
+    intakeAnswers.priority,
+    intakeAnswers.constraints
+  ]
+    .filter(Boolean)
+    .join('\n');
+  const options = buildDraftOptions(compiledSource || userInput);
+  if (options) {
+    options.selectedOption = selectedOption;
+  }
+  return {
+    userInput,
+    intakeAnswers,
+    options,
+    selectedOption
+  };
+}
+
+function finalizeDraftInput(draft) {
+  return compileRequirementInput(draft);
+}
+
+async function executeTask(chatId, userInput, options = {}) {
+  const { introText = null, force = false } = options;
+  if (introText) {
+    await sendTelegramMessage(chatId, introText);
+  }
+  const output = await runScript('invoke-task.ps1', ['-UserInput', userInput]);
+  await runScript('heartbeat.ps1');
+  const task = JSON.parse(output);
+  saveSession({ pendingDraft: null, pendingClarification: null, mode: force ? 'do' : getSession().mode });
+  await sendTelegramCard(
+    chatId,
+    task.pendingConfirmation ? formatTaskDecision(task) : formatTaskReply(output),
+    buildTaskKeyboard(task, task.pendingConfirmation ? 'decision' : 'default')
+  );
+}
+
+async function beginIntake(chatId, userInput) {
+  const intake = createIntakeState(userInput);
+  saveSession({ pendingIntake: intake, pendingDraft: null, pendingClarification: null });
+  await sendTelegramCard(chatId, buildIntakeQuestion(intake), buildIntakeKeyboard(intake));
+}
+
+async function continueIntake(chatId, intake, answer) {
+  const question = intakeQuestions[intake.stepIndex];
+  const nextAnswers = { ...intake.answers };
+  if (question) {
+    nextAnswers[question.key] = answer;
+  }
+  const nextStep = (intake.stepIndex || 0) + 1;
+  if (nextStep < intakeQuestions.length) {
+    const nextIntake = { ...intake, answers: nextAnswers, stepIndex: nextStep };
+    saveSession({ pendingIntake: nextIntake });
+    await sendTelegramCard(chatId, buildIntakeQuestion(nextIntake), buildIntakeKeyboard(nextIntake));
+    return;
+  }
+  const draft = buildDraftPayload(intake.originalInput, nextAnswers);
+  saveSession({ pendingIntake: null, pendingDraft: draft });
+  await sendTelegramCard(chatId, buildDraftPlan(draft), buildDraftKeyboard(draft.options));
+}
+
+async function finishIntakeToDraft(chatId, intake) {
+  const draft = buildDraftPayload(intake.originalInput, intake.answers || {});
+  saveSession({ pendingIntake: null, pendingDraft: draft });
+  await sendTelegramCard(chatId, buildDraftPlan(draft), buildDraftKeyboard(draft.options));
 }
 
 function getNowIso() {
@@ -283,6 +643,13 @@ function buildTaskKeyboard(task, mode = 'default') {
   return { inline_keyboard: rows };
 }
 
+function buildPromptAwareStartText() {
+  if (HERMES_PROMPT.includes('先聽懂')) {
+    return 'Hermes 已上線。你直接像交代助理一樣跟我說就行。我會先確認理解，再安排執行；真的要你決定時，我會直接給你按鈕。';
+  }
+  return 'Hermes 已上線。你直接把需求丟給我就可以。';
+}
+
 function formatTaskDecision(task) {
   if (!task.pendingConfirmation) {
     return formatTaskExplain(task);
@@ -503,14 +870,45 @@ async function handleTelegramMessage(message) {
   if (!text) {
     return;
   }
-
-  saveJson(sessionPath, { provider: 'telegram', chatId: String(message.chat.id) });
+  const session = saveSession({ provider: 'telegram', chatId: String(message.chat.id) });
 
   if (text === '/start') {
-    await sendTelegramMessage(
-      message.chat.id,
-      'Hermes 已上線。你直接像交代助理一樣把需求丟給我就可以。我會只在關鍵節點跟你回報，真的需要你決定時，也會直接給你按鈕選。你也可以用 /status、/pending、/task <taskId> 查看目前狀況。'
-    );
+    await sendTelegramMessage(message.chat.id, `${buildPromptAwareStartText()}\n你也可以用 /pm、/do <任務>、/status、/pending、/task <taskId>。`);
+    return;
+  }
+
+  if (text === '/pm') {
+    saveSession({ mode: 'pm', pendingDraft: null, pendingClarification: null, pendingIntake: null });
+    await sendTelegramMessage(message.chat.id, '好，現在回到專案經理模式。我會先跟你把需求講清楚、整理架構，再安排執行。');
+    return;
+  }
+
+  if (text === '/stop') {
+    saveSession({ pendingDraft: null, pendingClarification: null, pendingIntake: null, mode: 'pm' });
+    await sendTelegramMessage(message.chat.id, '好，我先停在這裡。你之後要繼續補需求、重開規劃，或直接開新需求都可以。');
+    return;
+  }
+
+  if (text === '/recap') {
+    await runScript('heartbeat.ps1');
+    await sendTelegramMessage(message.chat.id, `${formatStatus()}\n\n如果你要，我也可以直接幫你展開待確認任務。`);
+    return;
+  }
+
+  if (text.startsWith('/do')) {
+    const directInput = text.replace(/^\/do\s*/i, '').trim();
+    if (!directInput) {
+      await sendTelegramMessage(message.chat.id, '用法：/do <任務>\n這會跳過前面的討論，直接安排執行。');
+      return;
+    }
+    try {
+      await executeTask(message.chat.id, directInput, {
+        introText: `收到。這次我照你的意思，跳過前面討論，直接開始處理：\n${summarizeText(directInput, 160)}`,
+        force: true
+      });
+    } catch (error) {
+      await sendTelegramMessage(message.chat.id, `任務處理失敗：${error.message}`);
+    }
     return;
   }
 
@@ -574,16 +972,78 @@ async function handleTelegramMessage(message) {
     return;
   }
 
-  try {
-    await sendTelegramMessage(message.chat.id, `收到，我先幫你接手這件事。\n你剛剛交代的是：${summarizeText(text, 160)}`);
-    const output = await runScript('invoke-task.ps1', ['-UserInput', text]);
-    await runScript('heartbeat.ps1');
-    const task = JSON.parse(output);
+  if (session.pendingIntake) {
+    await continueIntake(message.chat.id, session.pendingIntake, text);
+    return;
+  }
+
+  const pickedOption = session.pendingDraft ? pickDraftOptionKey(text) : null;
+  if (session.pendingDraft && pickedOption) {
+    const updatedDraft = {
+      ...session.pendingDraft,
+      selectedOption: pickedOption
+    };
+    saveSession({ pendingDraft: updatedDraft });
     await sendTelegramCard(
       message.chat.id,
-      task.pendingConfirmation ? formatTaskDecision(task) : formatTaskReply(output),
-      buildTaskKeyboard(task, task.pendingConfirmation ? 'decision' : 'default')
+      buildDraftPlan(updatedDraft),
+      buildDraftKeyboard(updatedDraft.options)
     );
+    return;
+  }
+
+  if (session.pendingDraft && wantsRecommendation(text)) {
+    const updatedDraft = { ...session.pendingDraft, selectedOption: session.pendingDraft.options?.recommendedKey || null };
+    saveSession({ pendingDraft: updatedDraft });
+    await sendTelegramCard(message.chat.id, buildDraftPlan(updatedDraft), buildDraftKeyboard(updatedDraft.options));
+    return;
+  }
+
+  if (session.pendingDraft && isAffirmative(text)) {
+    try {
+      await executeTask(message.chat.id, finalizeDraftInput(session.pendingDraft), {
+        introText: '好，需求和架構方向我先照這版安排，現在才開始正式建立任務往下跑。'
+      });
+    } catch (error) {
+      await sendTelegramMessage(message.chat.id, `任務處理失敗：${error.message}`);
+    }
+    return;
+  }
+
+  if (session.pendingDraft && isNegative(text)) {
+    saveSession({ pendingDraft: null, pendingIntake: createIntakeState(session.pendingDraft.userInput) });
+    await sendTelegramCard(
+      message.chat.id,
+      '好，那我不急著開始。我們回到需求整理，我重新一題一題跟你對齊。',
+      buildIntakeKeyboard(getSession().pendingIntake)
+    );
+    return;
+  }
+
+  if (isGreeting(text)) {
+    await sendTelegramMessage(message.chat.id, detectLanguage(text) === 'en' ? 'Hey, what are we tackling today?' : '嗨，怎麼了？');
+    return;
+  }
+
+  if (!looksLikeTask(text)) {
+    await sendTelegramMessage(
+      message.chat.id,
+      detectLanguage(text) === 'en'
+        ? 'Got it. If you want me to turn something into a task, just say it directly.'
+        : '我有收到。如果你要我開始處理某件事，直接像交代助理一樣講給我就可以。'
+    );
+    return;
+  }
+
+  try {
+    if (session.mode === 'do') {
+      await executeTask(message.chat.id, text, {
+        introText: `收到。我先直接處理這件事：\n${summarizeText(text, 160)}`,
+        force: true
+      });
+      return;
+    }
+    await beginIntake(message.chat.id, text);
   } catch (error) {
     await sendTelegramMessage(message.chat.id, `任務處理失敗：${error.message}`);
   }
@@ -597,7 +1057,97 @@ async function handleTelegramCallbackQuery(callbackQuery) {
     return;
   }
 
-  saveJson(sessionPath, { provider: 'telegram', chatId: String(chatId) });
+  saveSession({ provider: 'telegram', chatId: String(chatId) });
+
+  if (data === 'intake:skip') {
+    const session = getSession();
+    await answerTelegramCallback(callbackQuery.id, '好，這題先跳過');
+    if (!session.pendingIntake) {
+      await sendTelegramMessage(chatId, '目前沒有正在整理的需求。你直接再說一次，我重新幫你整理。');
+      return;
+    }
+    await continueIntake(chatId, session.pendingIntake, '未指定');
+    return;
+  }
+
+  if (data === 'intake:finish') {
+    const session = getSession();
+    await answerTelegramCallback(callbackQuery.id, '好，我先用目前資訊幫你出規劃');
+    if (!session.pendingIntake) {
+      await sendTelegramMessage(chatId, '目前沒有正在整理的需求。你直接再說一次，我重新幫你整理。');
+      return;
+    }
+    await finishIntakeToDraft(chatId, session.pendingIntake);
+    return;
+  }
+
+  if (data === 'draft:start') {
+    const session = getSession();
+    await answerTelegramCallback(callbackQuery.id, '好，我開始安排');
+    if (!session.pendingDraft?.userInput) {
+      await sendTelegramMessage(chatId, '目前沒有待確認的需求。你直接再說一次，我會重新整理。');
+      return;
+    }
+    try {
+      await executeTask(chatId, finalizeDraftInput(session.pendingDraft), {
+        introText: '好，需求和架構方向我先照這版安排，現在才開始正式建立任務往下跑。'
+      });
+    } catch (error) {
+      await sendTelegramMessage(chatId, `任務處理失敗：${error.message}`);
+    }
+    return;
+  }
+
+  if (data === 'draft:revise') {
+    await answerTelegramCallback(callbackQuery.id, '好，你直接補充一句就行');
+    const session = getSession();
+    if (session.pendingDraft?.userInput) {
+      const intake = createIntakeState(session.pendingDraft.userInput);
+      saveSession({ pendingDraft: null, pendingIntake: intake });
+      await sendTelegramCard(chatId, '好，我們先不開始。我回到需求整理，重新幫你把這件事問清楚。', buildIntakeKeyboard(intake));
+      await sendTelegramCard(chatId, buildIntakeQuestion(intake), buildIntakeKeyboard(intake));
+      return;
+    }
+    await sendTelegramMessage(chatId, '好，你直接補充一句我就重整。');
+    return;
+  }
+
+  if (data.startsWith('draft:option:')) {
+    const optionKey = data.split(':')[2];
+    const session = getSession();
+    const pendingDraft = session.pendingDraft;
+    await answerTelegramCallback(callbackQuery.id, `好，我先照 ${optionKey} 方案整理`);
+    if (!pendingDraft?.userInput) {
+      await sendTelegramMessage(chatId, '目前沒有待確認的需求。你直接再說一次，我會重新整理。');
+      return;
+    }
+    const updatedDraft = { ...pendingDraft, selectedOption: optionKey };
+    saveSession({ pendingDraft: updatedDraft });
+    await sendTelegramCard(
+      chatId,
+      buildDraftPlan(updatedDraft),
+      buildDraftKeyboard(updatedDraft.options)
+    );
+    return;
+  }
+
+  if (data === 'draft:force') {
+    const session = getSession();
+    await answerTelegramCallback(callbackQuery.id, '收到，我直接開始');
+    if (!session.pendingDraft?.userInput) {
+      await sendTelegramMessage(chatId, '目前沒有待確認的需求。你直接再說一次，我就幫你開始。');
+      return;
+    }
+    try {
+      await executeTask(chatId, finalizeDraftInput(session.pendingDraft), {
+        introText: '收到。這次照你的意思，跳過前面討論，直接安排執行。',
+        force: true
+      });
+    } catch (error) {
+      await sendTelegramMessage(chatId, `任務處理失敗：${error.message}`);
+    }
+    return;
+  }
 
   if (data === 'pending') {
     await answerTelegramCallback(callbackQuery.id, '我幫你整理中');

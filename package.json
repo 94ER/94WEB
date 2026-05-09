@@ -5,7 +5,8 @@
   "description": "Single-root closed-loop AI engineering team runtime",
   "main": "src/chat-gateway.js",
   "scripts": {
-    "start": "node src/chat-gateway.js"
+    "start": "node src/chat-gateway.js",
+    "agency": "node src/agency-cli.js"
   },
   "dependencies": {
     "dotenv": "^16.6.1",
